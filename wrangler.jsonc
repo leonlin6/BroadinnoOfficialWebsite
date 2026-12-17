@@ -1,5 +1,5 @@
 {
-  "name": "broadinno-website",
+  "name": "broadinnoofficialwebsite",
   "compatibility_date": "2026-11-17",
   "main": "./worker/index.ts",
   "assets": {
