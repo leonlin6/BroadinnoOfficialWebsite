@@ -156,7 +156,7 @@ export default function Consultation() {
                 <MapPin size={22} aria-hidden="true" />
                 <span>台北市中山區復興北路48號7樓</span>
               </div>
-              <a href="seamus198@broadinno.com.tw">
+              <a href="mailto:seamus198@broadinno.com.tw">
                 <Mail size={22} aria-hidden="true" />
                 seamus198@broadinno.com.tw
               </a>

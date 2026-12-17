@@ -1,6 +1,6 @@
 import Image from "next/image";
 import Link from "next/link";
-import { ArrowUpRight, MapPin } from "lucide-react";
+import { Mail, MapPin } from "lucide-react";
 
 export function Footer() {
   return (
@@ -46,6 +46,10 @@ export function Footer() {
             <MapPin size={15} />
             台北市中山區復興北路48號7樓
           </span>
+          <a className="footer-contact-line" href="mailto:seamus198@broadinno.com.tw">
+            <Mail size={15} aria-hidden="true" />
+            seamus198@broadinno.com.tw
+          </a>
         </div>
       </div>
       <div className="container footer-bottom">

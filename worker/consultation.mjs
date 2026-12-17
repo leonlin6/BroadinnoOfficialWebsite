@@ -59,16 +59,26 @@ export async function handleConsultation(request, env) {
     data.consent !== true
   ) return json(false, 400);
 
-  if (
-    !env.GOOGLE_SCRIPT_URL || !env.GOOGLE_SCRIPT_SECRET ||
-    env.GOOGLE_SCRIPT_URL.includes("REPLACE_WITH") ||
-    env.GOOGLE_SCRIPT_SECRET.includes("REPLACE_WITH")
-  ) return json(false, 503);
+  const { GOOGLE_SCRIPT_URL: scriptUrlValue, GOOGLE_SCRIPT_SECRET: scriptSecret } = env;
+  const googleScriptUrlConfigured = Boolean(scriptUrlValue && !scriptUrlValue.includes("REPLACE_WITH"));
+  const googleScriptSecretConfigured = Boolean(scriptSecret && !scriptSecret.includes("REPLACE_WITH"));
+  if (!googleScriptUrlConfigured || !googleScriptSecretConfigured) {
+    console.error("Consultation Apps Script configuration is incomplete", {
+      googleScriptUrlConfigured,
+      googleScriptSecretConfigured,
+    });
+    return json(false, 503);
+  }
+
   let scriptUrl;
   try {
-    scriptUrl = new URL(env.GOOGLE_SCRIPT_URL);
-    if (scriptUrl.protocol !== "https:" || scriptUrl.hostname !== "script.google.com" || !scriptUrl.pathname.endsWith("/exec")) return json(false, 503);
+    scriptUrl = new URL(scriptUrlValue);
   } catch {
+    console.error("Consultation GOOGLE_SCRIPT_URL is not a valid URL");
+    return json(false, 503);
+  }
+  if (scriptUrl.protocol !== "https:" || scriptUrl.hostname !== "script.google.com" || !scriptUrl.pathname.endsWith("/exec")) {
+    console.error("Consultation GOOGLE_SCRIPT_URL must use HTTPS, script.google.com, and end in /exec");
     return json(false, 503);
   }
 
@@ -76,7 +86,7 @@ export async function handleConsultation(request, env) {
     const upstream = await fetch(scriptUrl, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ secret: env.GOOGLE_SCRIPT_SECRET, requestId, name, email, phone, preferredTime, timeZone, topic, description, consent: true }),
+      body: JSON.stringify({ secret: scriptSecret, requestId, name, email, phone, preferredTime, timeZone, topic, description, consent: true }),
       signal: AbortSignal.timeout(20_000),
     });
     const result = await upstream.json();

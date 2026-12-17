@@ -3,6 +3,8 @@
 const CONSULTATION_SHEET_NAME = "預約諮詢";
 const NOTIFICATION_PENDING = "待寄送";
 const NOTIFICATION_SENT = "已寄送";
+const APPLICATION_NUMBER_PREFIX = "BC-";
+const APPLICATION_SEQUENCE_PROPERTY_PREFIX = "APPLICATION_SEQUENCE_";
 
 function doPost(e) {
   if (!e || !e.postData) {
@@ -27,19 +29,32 @@ function doPost(e) {
         sheet.appendRow(["申請編號", "收到時間（台北）", "姓名", "Email", "聯絡電話", "希望諮詢時間", "主要問題", "詳細描述", "同意隱私權政策"]);
         sheet.setFrozenRows(1);
       }
-      const notificationColumns = ensureNotificationColumns(sheet);
+      const columns = ensureApplicationColumns(sheet);
 
       // A retry uses the same request ID, so it does not create another booking row.
       const existing = sheet.getLastRow() > 1
-        ? sheet.getRange(2, 1, sheet.getLastRow() - 1, 1).createTextFinder(String(data.requestId)).matchEntireCell(true).findNext()
+        ? sheet.getRange(2, columns.requestId, sheet.getLastRow() - 1, 1)
+          .createTextFinder(String(data.requestId)).matchEntireCell(true).findNext()
+          // Before this change, the request ID was stored in column A.
+          || sheet.getRange(2, 1, sheet.getLastRow() - 1, 1)
+            .createTextFinder(String(data.requestId)).matchEntireCell(true).findNext()
         : null;
       if (existing) {
         saved = true;
       } else {
+        const now = new Date();
+        const month = Utilities.formatDate(now, "Asia/Taipei", "yyyyMM");
+        const sequenceKey = APPLICATION_SEQUENCE_PROPERTY_PREFIX + month;
+        const lastSequence = Math.max(
+          Number(properties.getProperty(sequenceKey)) || 0,
+          getLastApplicationSequence(sheet, month)
+        );
+        const nextSequence = lastSequence + 1;
+        const applicationNumber = APPLICATION_NUMBER_PREFIX + month + "-" + String(nextSequence).padStart(5, "0");
         const preferredTime = String(data.preferredTime).replace("T", " ") + " (" + String(data.timeZone || "Asia/Taipei") + ")";
         const rowValues = [
-          String(data.requestId),
-          Utilities.formatDate(new Date(), "Asia/Taipei", "yyyy-MM-dd HH:mm:ss"),
+          applicationNumber,
+          Utilities.formatDate(now, "Asia/Taipei", "yyyy-MM-dd HH:mm:ss"),
           safeCell(data.name),
           safeCell(data.email),
           safeCell(data.phone),
@@ -48,11 +63,14 @@ function doPost(e) {
           safeCell(data.description),
           "是",
         ];
-        while (rowValues.length < notificationColumns.status) rowValues.push("");
-        rowValues[notificationColumns.status - 1] = NOTIFICATION_PENDING;
+        while (rowValues.length < Math.max(columns.status, columns.requestId)) rowValues.push("");
+        rowValues[columns.status - 1] = NOTIFICATION_PENDING;
+        rowValues[columns.requestId - 1] = String(data.requestId);
         sheet.appendRow(rowValues);
         SpreadsheetApp.flush();
         saved = true;
+        // If updating the property fails, the next submission still recovers from column A.
+        properties.setProperty(sequenceKey, String(nextSequence));
       }
     } finally {
       lock.releaseLock();
@@ -66,7 +84,7 @@ function doPost(e) {
   }
 }
 
-function ensureNotificationColumns(sheet) {
+function ensureApplicationColumns(sheet) {
   const headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
   const findOrAdd = function (name) {
     const index = headers.indexOf(name);
@@ -81,7 +99,23 @@ function ensureNotificationColumns(sheet) {
     status: findOrAdd("通知狀態"),
     sentAt: findOrAdd("通知寄出時間（台北）"),
     error: findOrAdd("通知錯誤"),
+    requestId: findOrAdd("請求識別碼"),
   };
+}
+
+function getLastApplicationSequence(sheet, month) {
+  if (sheet.getLastRow() < 2) return 0;
+  const numbers = sheet.getRange(2, 1, sheet.getLastRow() - 1, 1).getDisplayValues();
+  const prefix = APPLICATION_NUMBER_PREFIX + month + "-";
+  let lastSequence = 0;
+  numbers.forEach(function (row) {
+    const number = row[0];
+    if (!number.startsWith(prefix)) return;
+    const suffix = number.slice(prefix.length);
+    if (!/^\d{5,}$/.test(suffix)) return;
+    lastSequence = Math.max(lastSequence, Number(suffix));
+  });
+  return lastSequence;
 }
 
 function safeCell(value) {
@@ -112,6 +146,7 @@ function sendPendingNotification(spreadsheet, sheet, row, columns) {
       "聯絡電話：" + (values[4] || "未提供"),
       "希望諮詢時間：" + values[5],
       "主要問題：" + values[6],
+      "詳細描述：" + values[7],
       "",
       "詳細需求與完整資料請至試算表查看：",
       applicationUrl,
@@ -142,7 +177,7 @@ function setupNotificationTrigger() {
   if (ScriptApp.getProjectTriggers().some(function (trigger) {
     return trigger.getHandlerFunction() === "retryPendingNotifications";
   })) return;
-  ScriptApp.newTrigger("retryPendingNotifications").timeBased().everyMinutes(5).create();
+  ScriptApp.newTrigger("retryPendingNotifications").timeBased().everyMinutes(1).create();
 }
 
 function retryPendingNotifications() {
